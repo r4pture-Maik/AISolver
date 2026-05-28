@@ -51,3 +51,9 @@ cd LoggIA
 ```bash
 python -m streamlit run .\main.py
 ```
+
+## 🚀 Demo
+### Screen 1
+![Testo alternativo](screenshots/screenshot1.png)
+### Screen 2
+![Testo alternativo](screenshots/screenshot2.png)
