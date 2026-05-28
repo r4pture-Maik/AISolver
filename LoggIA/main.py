@@ -1,5 +1,6 @@
 import os
 import json
+import re
 from dotenv import load_dotenv
 import streamlit as st
 from datapizza.clients.openai import OpenAIClient
@@ -31,10 +32,10 @@ client = OpenAIClient(
 @tool
 def tool_lettura_file(file_content: str) -> str:
     """Sfoltisce il testo del file di log isolando solo le righe critiche 
-    (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, Severe) per ottimizzare il contesto.
+    (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, SEVERE) per ottimizzare il contesto.
     Usa questo tool come primissimo step per ripulire l'input grezzo."""
     righe_rilevanti = []
-    parole_chiave = ["ERROR", "EXCEPTION", "CRITICAL", "Stacktrace", "Exception", "Severe"]
+    parole_chiave = ["ERROR", "EXCEPTION", "CRITICAL", "Stacktrace", "Exception", "SEVERE"]
     
     linee = file_content.splitlines()
     for riga in linee:
@@ -118,7 +119,7 @@ Il tuo unico compito è elaborare il log grezzo ricevuto e restituire all'Orches
 Hai a disposizione esattamente 2 tool che DEVI usare in sequenza:
 
 1. `tool_lettura_file(file_content)` — Filtra il testo grezzo del log isolando solo le righe critiche
-   (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, Severe).
+   (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, SEVERE).
    - Passagli il log grezzo ricevuto in input.
    - Se restituisce "Nessun log anomalo rilevato.", fermati SUBITO e rispondi con:
      {"errore": "Nessun log anomalo rilevato nel file fornito."}
@@ -244,17 +245,16 @@ with col_risultati:
             try:
                 # 1. Pulizia base dai backtick e spazi bianchi esterni
                 str_risposta = response.text.strip()
-                if str_risposta.startswith("```json"):
-                    str_risposta = str_risposta.split("```json")[1].split("```")[0].strip()
-                elif str_risposta.startswith("```"):
-                    str_risposta = str_risposta.split("```")[1].split("```")[0].strip()
+                # if str_risposta.startswith("```json"):
+                #     str_risposta = str_risposta.replace("```json", "").replace("```", "").strip()
+                # elif str_risposta.startswith("```"):
+                #     str_risposta = str_risposta.replace("```", "").strip()
  
-                # 2. FIX ROBUSTO per JSON non validi (Spazi speciali e virgole finali)
-                # Sostituisce i non-breaking spaces con spazi normali
-                str_risposta = str_risposta.replace('\xa0', ' ') 
-                # Rimuove le virgole di troppo prima di una graffa o quadra di chiusura
-                import re
-                str_risposta = re.sub(r',\s*([\]}])', r'\1', str_risposta)
+                # # 2. FIX ROBUSTO per JSON non validi (Spazi speciali e virgole finali)
+                # # Sostituisce i non-breaking spaces con spazi normali
+                # str_risposta = str_risposta.replace('\xa0', ' ') 
+                # # Rimuove le virgole di troppo prima di una graffa o quadra di chiusura
+                # str_risposta = re.sub(r',\s*([\]}])', r'\1', str_risposta)
  
                 # 3. Parsing definitivo
                 output_strutturato = json.loads(str_risposta)
@@ -262,13 +262,11 @@ with col_risultati:
                 descrizione = output_strutturato.get("descrizione", "Nessuna descrizione")
                 soluzione = output_strutturato.get("soluzione", "Nessuna soluzione proposta")
                 log_filtrati = output_strutturato.get("log_filtrati", "")
-                report_json = output_strutturato.get("report_json", {})
 
                 # ---- VISUALIZZAZIONE OUTPUT STAKEHOLDER ----
-                tab_business, tab_dev, tab_memory = st.tabs([
+                tab_business, tab_dev = st.tabs([
                     "📈 Business & AM (Sintomo)", 
-                    "💻 Team Dev (Risoluzione)", 
-                    "🗄️ Stato Globale (JSON)"
+                    "💻 Team Dev (Risoluzione)"
                 ])
                 
                 with tab_business:
@@ -282,10 +280,6 @@ with col_risultati:
                     st.markdown(soluzione)
                     st.markdown("#### Log Critici Isolati dall'Agente:")
                     st.code(log_filtrati, language="log")
-                    
-                with tab_memory:
-                    st.subheader("💾 Payload per il salvataggio nella Memory")
-                    st.json(report_json)
                     
                 st.success("✨ Analisi completata con successo! Problema intercettato e orchestrato alla radice.")
                 st.caption(f"Token Consumati: Input={response.usage.prompt_tokens} | Output={response.usage.completion_tokens}")
