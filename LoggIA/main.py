@@ -1,24 +1,34 @@
-
 import os
+import json
 from dotenv import load_dotenv
 import streamlit as st
-from datapizza.clients.google import GoogleClient
+from datapizza.clients.openai import OpenAIClient
+from datapizza.tools import tool
+from datapizza.agents import Agent  
 
 load_dotenv()
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY_AITHO")
+OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 
-client = GoogleClient(
-    api_key=GEMINI_API_KEY,
-    model="gemini-3.1-flash-lite-preview"
+# Inizializzazione del client Datapizza
+client = OpenAIClient(
+    api_key=OPENAI_API_KEY,
+    model="gpt-4o-mini"
 )
 
+response = client.invoke("Rispondi solo 'ok' se funzioni.")
+print(f"✓ Client pronto — risposta: {response.text}")
+print(f"  Token usati: input={response.usage.prompt_tokens}, output={response.usage.completion_tokens}")
 
-def tool_lettura_file(file_content: str) -> list:
-    """
-    TASK 1: Ingestione e pulizia dei log[cite: 11].
-    Sfoltisce il testo isolando solo le righe critiche per ottimizzare il contesto[cite: 11].
-    """
+# =====================================================================
+# DEFINIZIONE DEI TOOL TRAMITE IL DECORATOR @tool
+# =====================================================================
+
+@tool
+def tool_lettura_file(file_content: str) -> str:
+    """Sfoltisce il testo del file di log isolando solo le righe critiche 
+    (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, Severe) per ottimizzare il contesto.
+    Usa questo tool come primissimo step per ripulire l'input grezzo."""
     righe_rilevanti = []
     parole_chiave = ["ERROR", "EXCEPTION", "CRITICAL", "Stacktrace", "Exception", "Severe"]
     
@@ -27,60 +37,58 @@ def tool_lettura_file(file_content: str) -> list:
         if any(kw in riga for kw in parole_chiave):
             righe_rilevanti.append(riga.strip())
             
-    return righe_rilevanti
-
-def tool_classificazione_bug(log_selezionati: list) -> str:
-    """
-    TASK 2: Classificazione Tassonomica tramite .invoke()[cite: 12].
-    """
-    if not log_selezionati:
-        return "Nessun log anomalo rilevato"
+    if not righe_rilevanti:
+        return "Nessun log anomalo rilevato."
         
-    contesto_log = "\n".join(log_selezionati[:10])
-    prompt = (
-        "Analizza questi log e categorizza il bug indicando solo una delle seguenti opzioni: "
-        "[Errore di Rete, Eccezione DB, Configurazione Errata, Bug Applicativo].\n"
-        f"Log:\n{contesto_log}"
-    )
-    
-    # Invocazione tramite client del framework Datapizza
-    return client.invoke(prompt).strip()
+    return "\n".join(righe_rilevanti[:15])
 
-def tool_scrittura_problema(log_selezionati: list, categoria: str) -> str:
-    """
-    TASK 3: Spiegazione funzionale del sintomo per Business e AM[cite: 13].
-    """
-    if not log_selezionati:
-        return "Nessun dettaglio disponibile."
-        
-    contesto_log = "\n".join(log_selezionati[:10])
-    prompt = (
-        f"Traduci questo log tecnico della categoria '{categoria}' in una spiegazione chiara e leggibile in italiano. "
-        "Identifica chiaramente cosa è andato storto e quale sintomo si è manifestato per l'utente.\n"
-        f"Log:\n{contesto_log}"
-    )
-    
-    return client.invoke(prompt)
 
-def tool_proposta_risoluzione(descrizione_problema: str, log_tecnici: list) -> str:
-    """
-    TASK 4: Diagnostica e soluzioni strutturate per il Team Dev[cite: 14, 15].
-    """
-    contesto = "\n".join(log_tecnici[:5])
+@tool
+def tool_classificazione_bug(log_selezionati_str: str) -> str:
+    """Analizza i log filtrati e categorizza la tipologia tassonomica del bug.
+    Restituisce rigorosamente ed esclusivamente una di queste opzioni: 
+    [Errore di Rete, Eccezione DB, Configurazione Errata, Bug Applicativo]."""
+    prompt = (
+        "Analizza questi log e categorizza il bug indicando SOLO E SOLTANTO una delle seguenti opzioni: "
+        "[Errore di Rete, Eccezione DB, Configurazione Errata, Bug Applicativo]. Non aggiungere nient'altro.\n"
+        f"Log:\n{log_selezionati_str}"
+    )
+    risposta_raw = client.invoke(prompt)
+    return risposta_raw.text.strip()
+
+
+@tool
+def tool_scrittura_problema(log_selezionati_str: str, categoria: str) -> str:
+    """Traduce i log tecnici e la loro categoria in una spiegazione chiara e leggibile in italiano per il Business e l'Application Management.
+    Spiega chiaramente cosa è andato storto dal punto di vista funzionale e il sintomo utente."""
+    prompt = (
+        f"Traduci questo log tecnico della categoria '{categoria}' in una spiegazione chiara e leggibile in italiano per profili non tecnici. "
+        "Identifica chiaramente cosa è andato storto e quale sintomo si è manifestato per l'utente finale.\n"
+        f"Log:\n{log_selezionati_str}"
+    )
+    risposta_raw = client.invoke(prompt)
+    return risposta_raw.text
+
+
+@tool
+def tool_proposta_risoluzione(descrizione_problema: str, log_selezionati_str: str) -> str:
+    """Genera una diagnostica profonda e soluzioni tecniche strutturate per il Team Dev.
+    Include la causa radice (Root Cause Analysis) e una pezza pratica di codice o query correttiva."""
     prompt = (
         "In base al problema riscontrato:\n"
         f"{descrizione_problema}\n"
-        f"E ai dettagli tecnici estratti:\n{contesto}\n"
-        "Genera una causa radice e una soluzione tecnica pratica (es. patch di codice o query correttiva)."
+        f"E ai dettagli tecnici estratti:\n{log_selezionati_str}\n"
+        "Genera una causa radice accurata e una soluzione tecnica pratica (es. patch di codice o query correttiva)."
     )
-    
-    return client.invoke(prompt)
+    risposta_raw = client.invoke(prompt)
+    return risposta_raw.text
 
-def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str) -> dict:
-    """
-    TASK 5: Impacchettamento in formato JSON strutturato per la Memory[cite: 16].
-    """
-    return {
+
+@tool
+def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str) -> str:
+    """Prende la categoria, la descrizione del sintomo e la soluzione proposta e le impacchetta 
+    strutturandole in un formato stringa JSON valido pronto per la Memory di sistema."""
+    payload = {
         "metadata": {
             "progetto": "AI Solver",
             "stato_analisi": "COMPLETATO"
@@ -91,6 +99,41 @@ def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str
             "risoluzione_proposta": soluzione
         }
     }
+    return json.dumps(payload, indent=4)
+
+# =====================================================================
+# CONFIGURAZIONE DELL'AGENTE ORCHESTRATORE
+# =====================================================================
+orchestrator_agent = Agent(
+    name="ai_solver_orchestrator",
+    client=client,
+    system_prompt="""Sei l'Agente Orchestratore di AI Solver, esperto di Log Analytics e Troubleshooting.
+Il tuo obiettivo è analizzare il log grezzo ricevuto in input eseguendo in sequenza logica questi task tramite i tuoi tool:
+
+1. Pulisci il file di log iniziale usando 'tool_lettura_file'. Se non rileva log critici, fermati e segnalalo.
+2. Usa i log filtrati per identificare la categoria del bug con 'tool_classificazione_bug'.
+3. Genera la spiegazione funzionale per il business invocando 'tool_scrittura_problema'.
+4. Elabora la root cause e il fix tecnico per i dev usando 'tool_proposta_risoluzione'.
+5. Aggrega infine tutti i dati strutturandoli in JSON con 'tool_aggregazione_risultati'.
+
+Al termine delle esecuzioni, genera la tua risposta finale strutturandola RIGOROSAMENTE in formato JSON con queste esatte chiavi in modo che l'interfaccia Streamlit possa fare il parsing:
+{
+  "categoria": "...",
+  "descrizione": "...",
+  "soluzione": "...",
+  "log_filtrati": "...",
+  "report_json": {...}
+}
+Assicurati che la tua risposta finale contenga solo ed esclusivamente il blocco JSON puro, senza markdown di formattazione come ```json o testo di introduzione/conclusione.
+""",
+    tools=[
+        tool_lettura_file, 
+        tool_classificazione_bug, 
+        tool_scrittura_problema, 
+        tool_proposta_risoluzione, 
+        tool_aggregazione_risultati
+    ]
+)
 
 # =====================================================================
 # INTERFACCIA STREAMLIT
@@ -98,19 +141,16 @@ def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str
 st.set_page_config(page_title="AI Solver - Dashboard Analisi", layout="wide", page_icon="🤖")
 
 st.title("🤖 AI Solver - Analisi Log Proattiva")
-st.caption("Framework di sviluppo: Datapizza Agent Suite | Team: AI Solver [cite: 1]")
+st.caption("Framework di sviluppo: Datapizza Agent Suite | Team: AI Solver")
 st.markdown("---")
 
-# Layout principale a due colonne: Input a sinistra, Risultati a destra
 col_input, col_risultati = st.columns([1, 2])
 
 with col_input:
     st.header("📥 Input Dati")
     
-    # Metodo di caricamento file log
     uploaded_file = st.file_uploader("Carica un file di log del Prodotto (.txt, .log)", type=["txt", "log"])
     
-    # Stringa di log predefinita per facilitare i test immediati
     log_di_test_default = (
         "[2026-05-28 10:14:01] INFO  it.gnv.resevo.BookingController - Entering validation process.\n"
         "[2026-05-28 10:15:22] ERROR it.gnv.resevo.payment.PaymentService - NullPointerException at line 42\n"
@@ -128,36 +168,36 @@ with col_input:
     with st.expander("Visualizza Log in Input"):
         st.text_area("Testo analizzato:", log_content, height=180, disabled=True)
         
-    # Bottone di attivazione dell'Agente Orchestratore
     btn_analizza = st.button("Avvia Agente di Analisi 🚀", use_container_width=True, type="primary")
 
 with col_risultati:
     st.header("📊 Risultati dell'Orchestratore")
     
     if btn_analizza:
-        with st.spinner("L'Agente di Analisi sta coordinando i Tool..."):
+        with st.spinner("L'Agente di Analisi sta coordinando i Tool autonomamente..."):
             
-            # --- 1. ESECUZIONE TOOL LETTURA (TASK 1) ---
-            log_filtrati = tool_lettura_file(log_content)
+            # L'agente gestisce in autonomia l'intero ciclo di vita dell'analisi dei log
+            prompt_agente = f"Analizza questo contenuto di log applicativo:\n\n{log_content}"
+            response = orchestrator_agent.run(prompt_agente)
             
-            if not log_filtrati:
-                st.warning("⚠️ Nessun log di errore o eccezione rilevato nel file.")
-            else:
-                # --- 2. ESECUZIONE TOOL CLASSIFICAZIONE (TASK 2) ---
-                categoria = tool_classificazione_bug(log_filtrati)
+            try:
+                # Facciamo il parsing del payload JSON strutturato restituito dall'agente
+                str_risposta = response.text.strip()
+                # Rimuove eventuali backtick residui se il modello li inserisce per errore
+                if str_risposta.startswith("```json"):
+                    str_risposta = str_risposta.replace("```json", "").replace("```", "").strip()
+                elif str_risposta.startswith("```"):
+                    str_risposta = str_risposta.replace("```", "").strip()
+                    
+                output_strutturato = json.loads(str_risposta)
                 
-                # --- 3. ESECUZIONE TOOL SCRITTURA PROBLEMA (TASK 3) ---
-                descrizione = tool_scrittura_problema(log_filtrati, categoria)
-                
-                # --- 4. ESECUZIONE TOOL RISOLUZIONE (TASK 4) ---
-                soluzione = tool_proposta_risoluzione(descrizione, log_filtrati)
-                
-                # --- 5. ESECUZIONE TOOL AGGREGAZIONE (TASK 5) ---
-                report_json = tool_aggregazione_risultati(categoria, descrizione, soluzione)
-                
-                # ---- VISUALIZZAZIONE OUTPUT DIVISI PER STAKEHOLDER ----
-                
-                # Tab 1: Vista per il Business e Team AM (Sintomi e Categorie)
+                categoria = output_strutturato.get("categoria", "Non classificato")
+                descrizione = output_strutturato.get("descrizione", "Nessuna descrizione")
+                soluzione = output_strutturato.get("soluzione", "Nessuna soluzione proposta")
+                log_filtrati = output_strutturato.get("log_filtrati", "")
+                report_json = output_strutturato.get("report_json", {})
+
+                # ---- VISUALIZZAZIONE OUTPUT STAKEHOLDER ----
                 tab_business, tab_dev, tab_memory = st.tabs([
                     "📈 Business & AM (Sintomo)", 
                     "💻 Team Dev (Risoluzione)", 
@@ -174,12 +214,18 @@ with col_risultati:
                     st.subheader("🛠️ Diagnostica Tecnica per la Risoluzione alla Radice")
                     st.markdown(soluzione)
                     st.markdown("#### Log Critici Isolati dall'Agente:")
-                    st.code("\n".join(log_filtrati), language="log")
+                    st.code(log_filtrati, language="log")
                     
                 with tab_memory:
                     st.subheader("💾 Payload per il salvataggio nella Memory")
                     st.json(report_json)
                     
-                st.success("✨ Analisi completata con successo! Problema intercettato alla radice.")
+                st.success("✨ Analisi completata con successo! Problema intercettato e orchestrato alla radice.")
+                st.caption(f"Token Consumati: Input={response.usage.prompt_tokens} | Output={response.usage.completion_tokens}")
+                
+            except Exception as e:
+                st.error("Errore nel parsing della risposta strutturata dell'Agente.")
+                st.markdown("### Risposta Grezza dell'Agente:")
+                st.write(response.text)
     else:
-        st.write("Fai clic su 'Avvia Agente di Analisi' nella colonna di sinistra per osservare l'elaborazione dei Tool.")
+        st.write("Fai clic su 'Avvia Agente di Analisi' nella colonna di sinistra per osservare l'elaborazione dell'Agente Multi-Tool.")
