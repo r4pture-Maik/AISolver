@@ -32,8 +32,7 @@ client = OpenAIClient(
 @tool
 def tool_lettura_file(file_content: str) -> str:
     """Sfoltisce il testo del file di log isolando solo le righe critiche 
-    (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, SEVERE) per ottimizzare il contesto.
-    Usa questo tool come primissimo step per ripulire l'input grezzo."""
+    (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, SEVERE) per ottimizzare il contesto."""
     righe_rilevanti = []
     parole_chiave = ["ERROR", "EXCEPTION", "CRITICAL", "Stacktrace", "Exception", "SEVERE"]
     
@@ -107,7 +106,7 @@ def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str
     return json.dumps(payload, indent=4)
 
 # =====================================================================
-# CONFIGURAZIONE DEGLI AGENTI
+# AGENTS CONFIGURATION
 # =====================================================================
 
 log_reader_agent = Agent(
@@ -202,8 +201,8 @@ orchestrator_agent.can_call([log_reader_agent])
 # =====================================================================
 st.set_page_config(page_title="AI Solver - Dashboard Analisi", layout="wide", page_icon="🤖")
 
-st.title("🤖 AI Solver - Analisi Log Proattiva")
-st.caption("Framework di sviluppo: Datapizza Agent Suite | Team: AI Solver")
+st.title("🤖 LoggIA - Analisi log automatizzata")
+st.caption("Team: AISolver")
 st.markdown("---")
 
 col_input, col_risultati = st.columns([1, 2])
@@ -214,9 +213,7 @@ with col_input:
     uploaded_file = st.file_uploader("Carica un file di log del Prodotto (.txt, .log)", type=["txt", "log"])
     
     log_di_test_default = (
-        "[2026-05-28 10:14:01] INFO  it.gnv.resevo.BookingController - Entering validation process.\n"
-        "[2026-05-28 10:15:22] ERROR it.gnv.resevo.payment.PaymentService - NullPointerException at line 42\n"
-        "[2026-05-28 10:15:23] SEVERE it.gnv.resevo.core.CoreEngine - Processing halted due to missing payload references."
+        ""
     )
     
     log_content = ""
@@ -238,32 +235,20 @@ with col_risultati:
     if btn_analizza:
         with st.spinner("L'Agente di Analisi sta coordinando i Tool autonomamente..."):
             
-            # L'agente gestisce in autonomia l'intero ciclo di vita dell'analisi dei log
+            # The agent independently manages the entire log analysis lifecycle
             prompt_agente = f"Analizza questo contenuto di log applicativo:\n\n{log_content}"
             response = orchestrator_agent.run(prompt_agente)
             
             try:
-                # 1. Pulizia base dai backtick e spazi bianchi esterni
                 str_risposta = response.text.strip()
-                # if str_risposta.startswith("```json"):
-                #     str_risposta = str_risposta.replace("```json", "").replace("```", "").strip()
-                # elif str_risposta.startswith("```"):
-                #     str_risposta = str_risposta.replace("```", "").strip()
- 
-                # # 2. FIX ROBUSTO per JSON non validi (Spazi speciali e virgole finali)
-                # # Sostituisce i non-breaking spaces con spazi normali
-                # str_risposta = str_risposta.replace('\xa0', ' ') 
-                # # Rimuove le virgole di troppo prima di una graffa o quadra di chiusura
-                # str_risposta = re.sub(r',\s*([\]}])', r'\1', str_risposta)
- 
-                # 3. Parsing definitivo
+
                 output_strutturato = json.loads(str_risposta)
                 categoria = output_strutturato.get("categoria", "Non classificato")
                 descrizione = output_strutturato.get("descrizione", "Nessuna descrizione")
                 soluzione = output_strutturato.get("soluzione", "Nessuna soluzione proposta")
                 log_filtrati = output_strutturato.get("log_filtrati", "")
 
-                # ---- VISUALIZZAZIONE OUTPUT STAKEHOLDER ----
+                # ---- OUTPUT VISUALIZZATION ----
                 tab_business, tab_dev = st.tabs([
                     "📈 Business & AM (Sintomo)", 
                     "💻 Team Dev (Risoluzione)"
