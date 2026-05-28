@@ -24,10 +24,6 @@ client = OpenAIClient(
 #     model="claude-sonnet-4-0"
 # )
 
-response = client.invoke("Rispondi solo 'ok' se funzioni.")
-print(f"✓ Client pronto — risposta: {response.text}")
-print(f"  Token usati: input={response.usage.prompt_tokens}, output={response.usage.completion_tokens}")
-
 # =====================================================================
 # DEFINING TOOLS USING THE @tool DECORATOR
 # =====================================================================
