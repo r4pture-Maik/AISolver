@@ -1,0 +1,2 @@
+pip install python-dotenv streamlit
+pip install datapizza-ai datapizza-ai-clients-google datapizza-ai-tools-duckduckgo python-dotenv pydantic
