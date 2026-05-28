@@ -106,38 +106,95 @@ def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str
     return json.dumps(payload, indent=4)
 
 # =====================================================================
-# ORCHESTRATOR AGENT CONFIGURATION
+# CONFIGURAZIONE DEGLI AGENTI
 # =====================================================================
+
+log_reader_agent = Agent(
+    name="log_reader_agent",
+    client=client,
+    system_prompt="""Sei l'Agente di Lettura e Prima Classificazione dei Log di AI Solver.
+Il tuo unico compito è elaborare il log grezzo ricevuto e restituire all'Orchestratore le informazioni pulite e strutturate.
+
+Hai a disposizione esattamente 2 tool che DEVI usare in sequenza:
+
+1. `tool_lettura_file(file_content)` — Filtra il testo grezzo del log isolando solo le righe critiche
+   (contenenti ERROR, EXCEPTION, CRITICAL, Stacktrace, Severe).
+   - Passagli il log grezzo ricevuto in input.
+   - Se restituisce "Nessun log anomalo rilevato.", fermati SUBITO e rispondi con:
+     {"errore": "Nessun log anomalo rilevato nel file fornito."}
+
+2. `tool_classificazione_bug(log_selezionati_str)` — Classifica tassonomicamente il tipo di bug.
+   - Passagli l'output pulito prodotto da tool_lettura_file.
+   - Restituirà esattamente una di: [Errore di Rete, Eccezione DB, Configurazione Errata, Bug Applicativo].
+
+Al termine, restituisci ESCLUSIVAMENTE un blocco JSON puro (senza ```json o testo aggiuntivo) con questa struttura:
+{
+  "log_filtrati": "<output di tool_lettura_file>",
+  "categoria": "<output di tool_classificazione_bug>"
+}
+
+Non aggiungere analisi, spiegazioni o commenti: il tuo output JSON è l'input strutturato che l'Orchestratore userà per completare l'analisi del problema.
+""",
+    tools=[
+        tool_lettura_file, 
+        tool_classificazione_bug,
+    ]
+)
+
 orchestrator_agent = Agent(
     name="ai_solver_orchestrator",
     client=client,
     system_prompt="""Sei l'Agente Orchestratore di AI Solver, esperto di Log Analytics e Troubleshooting.
-Il tuo obiettivo è analizzare il log grezzo ricevuto in input eseguendo in sequenza logica questi task tramite i tuoi tool:
+Il tuo compito è completare l'analisi di un log applicativo ricevendo i dati già pre-elaborati dal log_reader_agent e producendo il report finale per l'interfaccia Streamlit.
 
-1. Pulisci il file di log iniziale usando 'tool_lettura_file'. Se non rileva log critici, fermati e segnalalo.
-2. Usa i log filtrati per identificare la categoria del bug con 'tool_classificazione_bug'.
-3. Genera la spiegazione funzionale per il business invocando 'tool_scrittura_problema'.
-4. Elabora la root cause e il fix tecnico per i dev usando 'tool_proposta_risoluzione'.
-5. Aggrega infine tutti i dati strutturandoli in JSON con 'tool_aggregazione_risultati'.
+## Flusso operativo
 
-Al termine delle esecuzioni, genera la tua risposta finale strutturandola RIGOROSAMENTE in formato JSON con queste esatte chiavi in modo che l'interfaccia Streamlit possa fare il parsing:
+### Step 1 — Delega al log_reader_agent
+Prima di tutto, invoca il sub-agente `log_reader_agent` passandogli il log grezzo ricevuto in input.
+Il log_reader_agent filtrerà le righe critiche e classificherà il bug, restituendoti un JSON con questa struttura:
 {
-  "categoria": "...",
-  "descrizione": "...",
-  "soluzione": "...",
-  "log_filtrati": "...",
-  "report_json": {...}
+  "log_filtrati": "<righe critiche isolate>",
+  "categoria": "<una tra: Errore di Rete | Eccezione DB | Configurazione Errata | Bug Applicativo>"
 }
-Assicurati che la tua risposta finale contenga solo ed esclusivamente il blocco JSON puro, senza markdown di formattazione come ```json o testo di introduzione/conclusione.
+- Se ricevi invece {"errore": "..."}, significa che non ci sono log anomali: fermati e rispondi con quel messaggio di errore.
+
+### Step 2 — Spiegazione funzionale per il Business
+Usa il tool `tool_scrittura_problema(log_selezionati_str, categoria)` passando:
+- `log_selezionati_str`: il valore di "log_filtrati" ricevuto dal log_reader_agent
+- `categoria`: il valore di "categoria" ricevuto dal log_reader_agent
+
+### Step 3 — Diagnostica tecnica per il Team Dev
+Usa il tool `tool_proposta_risoluzione(descrizione_problema, log_selezionati_str)` passando:
+- `descrizione_problema`: l'output di tool_scrittura_problema
+- `log_selezionati_str`: il valore di "log_filtrati" ricevuto dal log_reader_agent
+
+### Step 4 — Aggregazione finale
+Usa il tool `tool_aggregazione_risultati(categoria, descrizione, soluzione)` passando:
+- `categoria`: il valore di "categoria" ricevuto dal log_reader_agent
+- `descrizione`: l'output di tool_scrittura_problema
+- `soluzione`: l'output di tool_proposta_risoluzione
+
+## Output finale
+ATTENZIONE: `tool_aggregazione_risultati` restituisce una stringa JSON serializzata (es. `"{\"metadata\": ...}"`).
+Devi DESERIALIZZARLA e inserirla come oggetto annidato nel campo "report_json", NON come stringa.
+
+Al termine, restituisci ESCLUSIVAMENTE un blocco JSON puro (senza ```json o testo aggiuntivo) con questa struttura:
+{
+  "categoria": "<valore categoria>",
+  "descrizione": "<output tool_scrittura_problema>",
+  "soluzione": "<output tool_proposta_risoluzione>",
+  "log_filtrati": "<valore log_filtrati>",
+}
 """,
     tools=[
-        tool_lettura_file, 
-        tool_classificazione_bug, 
-        tool_scrittura_problema, 
+        tool_scrittura_problema,
         tool_proposta_risoluzione, 
         tool_aggregazione_risultati
     ]
 )
+
+orchestrator_agent.can_call([log_reader_agent])
+
 
 # =====================================================================
 # STREAMLIT INTERFACE
@@ -185,16 +242,22 @@ with col_risultati:
             response = orchestrator_agent.run(prompt_agente)
             
             try:
-                # Facciamo il parsing del payload JSON strutturato restituito dall'agente
+                # 1. Pulizia base dai backtick e spazi bianchi esterni
                 str_risposta = response.text.strip()
-                # Rimuove eventuali backtick residui se il modello li inserisce per errore
                 if str_risposta.startswith("```json"):
-                    str_risposta = str_risposta.replace("```json", "").replace("```", "").strip()
+                    str_risposta = str_risposta.split("```json")[1].split("```")[0].strip()
                 elif str_risposta.startswith("```"):
-                    str_risposta = str_risposta.replace("```", "").strip()
-                    
+                    str_risposta = str_risposta.split("```")[1].split("```")[0].strip()
+ 
+                # 2. FIX ROBUSTO per JSON non validi (Spazi speciali e virgole finali)
+                # Sostituisce i non-breaking spaces con spazi normali
+                str_risposta = str_risposta.replace('\xa0', ' ') 
+                # Rimuove le virgole di troppo prima di una graffa o quadra di chiusura
+                import re
+                str_risposta = re.sub(r',\s*([\]}])', r'\1', str_risposta)
+ 
+                # 3. Parsing definitivo
                 output_strutturato = json.loads(str_risposta)
-                
                 categoria = output_strutturato.get("categoria", "Non classificato")
                 descrizione = output_strutturato.get("descrizione", "Nessuna descrizione")
                 soluzione = output_strutturato.get("soluzione", "Nessuna soluzione proposta")
