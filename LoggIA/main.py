@@ -16,10 +16,6 @@ client = OpenAIClient(
     model="gpt-4o-mini"
 )
 
-response = client.invoke("Rispondi solo 'ok' se funzioni.")
-print(f"✓ Client pronto — risposta: {response.text}")
-print(f"  Token usati: input={response.usage.prompt_tokens}, output={response.usage.completion_tokens}")
-
 # =====================================================================
 # DEFINIZIONE DEI TOOL TRAMITE IL DECORATOR @tool
 # =====================================================================
