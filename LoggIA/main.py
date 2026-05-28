@@ -3,25 +3,33 @@ import json
 from dotenv import load_dotenv
 import streamlit as st
 from datapizza.clients.openai import OpenAIClient
+# from datapizza.clients.anthropic import AnthropicClient
 from datapizza.tools import tool
 from datapizza.agents import Agent  
 
 load_dotenv()
 
 OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
+ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY")
 
-# Inizializzazione del client Datapizza
+# OpenAI client initializzation
 client = OpenAIClient(
     api_key=OPENAI_API_KEY,
     model="gpt-4o-mini"
 )
+
+# Anthropic client initializzation
+# client = AnthropicClient(
+#     api_key=ANTHROPIC_API_KEY,
+#     model="claude-sonnet-4-0"
+# )
 
 response = client.invoke("Rispondi solo 'ok' se funzioni.")
 print(f"✓ Client pronto — risposta: {response.text}")
 print(f"  Token usati: input={response.usage.prompt_tokens}, output={response.usage.completion_tokens}")
 
 # =====================================================================
-# DEFINIZIONE DEI TOOL TRAMITE IL DECORATOR @tool
+# DEFINING TOOLS USING THE @tool DECORATOR
 # =====================================================================
 
 @tool
@@ -102,7 +110,7 @@ def tool_aggregazione_risultati(categoria: str, descrizione: str, soluzione: str
     return json.dumps(payload, indent=4)
 
 # =====================================================================
-# CONFIGURAZIONE DELL'AGENTE ORCHESTRATORE
+# ORCHESTRATOR AGENT CONFIGURATION
 # =====================================================================
 orchestrator_agent = Agent(
     name="ai_solver_orchestrator",
@@ -136,7 +144,7 @@ Assicurati che la tua risposta finale contenga solo ed esclusivamente il blocco 
 )
 
 # =====================================================================
-# INTERFACCIA STREAMLIT
+# STREAMLIT INTERFACE
 # =====================================================================
 st.set_page_config(page_title="AI Solver - Dashboard Analisi", layout="wide", page_icon="🤖")
 
