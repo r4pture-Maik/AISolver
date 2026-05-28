@@ -5,6 +5,11 @@ The system is designed to automate the troubleshooting and incident management w
 
 ---
 
+### 👥 The Agent Team
+
+1. **`log_reader_agent` (Operational Sub-Agent)**: Dedicated to the front-line processing. It ingests the raw log file, isolates relevant lines from background noise, and executes the taxonomic classification of the issue.
+2. **`ai_solver_orchestrator` (Orchestrator Agent)**: The core brain of the system. It coordinates the overall lifecycle of the analysis, delegates the initial data pre-processing to the `log_reader_agent`, enriches the context by translating it for non-technical stakeholders, and structures the final payload.
+
 ## 🛠️ Architecture and Project Description
 
 The application does not implement a rigid linear pipeline, but relies on the reasoning capabilities of an **Orchestrator Agent**. The agent analyzes the context and has access to the following custom tools (annotated with `@tool`):
